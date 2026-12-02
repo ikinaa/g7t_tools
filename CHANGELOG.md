@@ -5,6 +5,26 @@ All notable changes to g7t Tools are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-02
+
+### Added
+- "DB connections" tab in the config window to manage named MySQL / MariaDB connections (name, host, port, user, password, database): New, Save, Delete, show/hide password.
+- Validation: name, host and user required; port 1–65535 (default 3306); connection names unique (case-insensitive). Connections can be renamed.
+- "Test" button in the DB connections tab: tests the values currently in the form (saved or not) in the background, then shows the server version and the databases/schemas the user can see. System schemas are hidden unless "Show system schemas" is ticked; a warning is shown if the configured database is not in the list; a database can be copied into the form with "Use as default database" (or a double-click). Errors (wrong password, unreachable host, …) are shown with the server's error code. Connection timeout: 5 seconds.
+- Warning before discarding unsaved edits (when selecting another connection, clicking New or closing the window).
+- Configuration stored as JSON in `config.json` in the application folder (next to `g7t_tools.py`).
+- On Windows, passwords are encrypted with DPAPI (bound to the Windows user account); on other platforms they are stored as plain text and the config window says so.
+
+### Changed
+- Config window enlarged to 620×410 and organised in tabs; Escape and the window's X button now go through the same unsaved-changes check as Close.
+
+### Technical
+- New modules: `g7t/config/paths.py` (config location: app folder, or the executable's folder if packaged; overridable with `G7T_TOOLS_CONFIG_DIR`), `g7t/config/settings_store.py` (JSON load/save, atomic writes, unreadable files renamed to `config.json.corrupt-<timestamp>` instead of being overwritten), `g7t/db/connections.py` (connection model and manager), `g7t/utils/secret.py` (DPAPI via ctypes, standard library only), `g7t/windows/config_tabs/db_connections_tab.py`.
+- New dependency: PyMySQL (pure-Python MySQL/MariaDB driver), listed in `requirements.txt`; imported only when a test runs, so the app still starts without it and shows an install hint. `cryptography` listed as optional (only for MySQL 8 caching_sha2_password accounts).
+- New modules: `g7t/db/client.py` (connect + list databases), `g7t/windows/connection_test_window.py` (result window).
+- Passwords are passed to the driver as UTF-8 so non-Latin-1 characters (e.g. "€") work.
+- JSON file has a `format_version` field to allow future format changes.
+
 ## [0.2.1] - 2026-12-02
 
 ### Technical

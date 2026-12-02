@@ -1,0 +1,9 @@
+# g7t Tools - third-party packages
+# Install with:  pip install -r requirements.txt
+
+# MySQL / MariaDB driver (pure Python)
+PyMySQL>=1.1
+
+# Optional - uncomment only for MySQL 8 accounts using caching_sha2_password / sha256_password
+# authentication (MariaDB and mysql_native_password accounts do not need it).
+# cryptography>=41

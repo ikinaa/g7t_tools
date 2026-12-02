@@ -5,6 +5,20 @@ All notable changes to g7t Tools are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-02
+
+### Added
+- Status bar of the Standard Queries window: separate field at the bottom right showing the number of rows returned by the last query ("Rows: 100"; "Rows: 10 000+ (limit)" when the result was cut; "Rows: 0" for statements without a result set).
+- New standard queries:
+  - "Last analyses" – `SELECT * FROM g7tdb.analysis order by a_ts desc limit 100;`
+  - "Sieves" – `SELECT * FROM g7tdb.sieve;`
+  - "Users" – `SELECT * FROM g7tdb.users;`
+- New default queries are added automatically to an existing `config/standard_queries.json` (once, at the end of the list); the status bar says which ones were added.
+
+### Technical
+- `standard_queries.json` gets a `defaults_added` list recording which default queries have already been added, so a default query that was deleted or renamed is not added again. Files from v0.5.0 (without the list) receive the three new queries. Existing entries and any other keys in the file are kept unchanged.
+- `load_standard_queries()` now returns `(queries, warnings, added_names)`.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

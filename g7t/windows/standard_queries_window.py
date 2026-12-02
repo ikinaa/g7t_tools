@@ -22,6 +22,7 @@ from ..widgets.tooltip import Tooltip
 READONLY_BG = "#fafafa"
 EDIT_BG = "#ffffff"
 MODIFIED_SUFFIX = " (modified)"
+NO_ROWS_TEXT = "Rows: –"
 
 WIDTH = 950
 HEIGHT = 560
@@ -41,6 +42,7 @@ class StandardQueriesWindow(tk.Toplevel):
         self.connection_var = tk.StringVar()
         self.query_var = tk.StringVar()
         self.status_var = tk.StringVar()
+        self.rows_var = tk.StringVar(value=NO_ROWS_TEXT)
         self.edit_var = tk.BooleanVar(value=False)
         self.queries = []
         self._shown_query = None  # query whose SQL is in the text box
@@ -107,9 +109,16 @@ class StandardQueriesWindow(tk.Toplevel):
         self.reset_button.grid(row=1, column=2, sticky="n", padx=(4, 0), pady=(2, 0))
         Tooltip(self.reset_button, "Restore the saved SQL of this query")
 
-        # Status bar first, so it keeps its place at the bottom
-        ttk.Label(self, textvariable=self.status_var, relief="sunken", anchor="w",
-                  padding=(6, 2)).pack(side="bottom", fill="x")
+        # Status bar first, so it keeps its place at the bottom:
+        # message on the left, number of rows returned on the right.
+        status_bar = ttk.Frame(self)
+        status_bar.pack(side="bottom", fill="x")
+        self.rows_label = ttk.Label(status_bar, textvariable=self.rows_var, relief="sunken",
+                                    anchor="e", padding=(8, 2), width=22,
+                                    font=("Segoe UI", 9, "bold"))
+        self.rows_label.pack(side="right")
+        ttk.Label(status_bar, textvariable=self.status_var, relief="sunken", anchor="w",
+                  padding=(6, 2)).pack(side="left", fill="x", expand=True)
 
         self.table = ResultTable(self)
         self.table.pack(fill="both", expand=True, padx=10, pady=(6, 8))
@@ -117,10 +126,12 @@ class StandardQueriesWindow(tk.Toplevel):
     # --- data --------------------------------------------------------------
 
     def _load_queries(self):
-        self.queries, warnings = load_standard_queries()
+        self.queries, warnings, added = load_standard_queries()
         self.query_box.configure(values=[q.name for q in self.queries])
         if self.queries:
             self.query_var.set(self.queries[0].name)
+        if added:
+            self.status_var.set("New standard queries added: " + ", ".join(added))
         if warnings:
             self.after_idle(lambda: messagebox.showwarning(
                 "Standard queries", "\n\n".join(warnings), parent=self))
@@ -291,16 +302,21 @@ class StandardQueriesWindow(tk.Toplevel):
         timing = f"{result.elapsed:.2f} s"
         if not result.columns:
             self.table.clear()
+            self.rows_var.set("Rows: 0")
             self.status_var.set(
                 f"{conn.name} · {label}: no result set, "
                 f"{result.affected_rows} row(s) affected (not committed) · {timing}"
             )
             return
         self.table.show(result.columns, result.rows)
-        rows = f"{len(result.rows)} row(s)"
+        count = len(result.rows)
         if result.truncated:
-            rows = f"first {len(result.rows)} rows shown (limit {db_client.MAX_ROWS})"
-        self.status_var.set(f"{conn.name} · {label}: {rows} · {timing}")
+            self.rows_var.set(f"Rows: {count:,}+ (limit)".replace(",", " "))
+            detail = f"first {count} rows shown (limit {db_client.MAX_ROWS})"
+        else:
+            self.rows_var.set(f"Rows: {count:,}".replace(",", " "))
+            detail = f"{count} row(s)"
+        self.status_var.set(f"{conn.name} · {label}: {detail} · {timing}")
 
     def _error(self, message):
         messagebox.showerror("Standard Queries", message, parent=self)

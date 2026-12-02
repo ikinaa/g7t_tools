@@ -5,6 +5,29 @@ All notable changes to g7t Tools are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-02
+
+### Added
+- "Standard Queries" button on the main window (below Config) opening a new Standard Queries window:
+  - dropdowns to choose the DB connection and the query, an "Exec" button (also F5), the SQL of the selected query shown read-only, and a scrollable result table with a status bar (row count, duration).
+  - queries run in the background; the window stays responsive. Errors (e.g. unknown table, missing rights, wrong password) are shown with the server's error code; the previous result stays visible.
+  - connections with an unreadable password are refused with "Invalid password for DB connection '…' – please re-enter it in Config."
+  - the connection list is re-read when the dropdown is opened and before each run, so changes made in Config are picked up.
+- Hand-editing of the SQL: the pen button (✎) next to the SQL makes it editable; Exec (or F5 / Ctrl+Enter) then runs the SQL as modified, and the status bar shows "(modified)". Edits are not saved to the query file; ↺ restores the saved SQL. Choosing another query or closing the window with unsaved edits asks first.
+- Sorting the result table by clicking a column header: first click A→Z (▲), next click Z→A (▼). Numbers and dates sort by value (not as text), NULL first; rows with equal values keep their previous order.
+- Tooltips on the ✎ and ↺ buttons.
+- First standard query: "Last 100 events" – `SELECT * FROM g7tdb.app_log order by TS desc limit 100;`
+- Standard queries are stored in `config/standard_queries.json` (created with the default query if missing; can be edited to add queries).
+
+### Changed
+- Only one Config and one Standard Queries window can be open at a time (clicking the button again brings the open one to the front).
+
+### Technical
+- `g7t/db/client.py`: new `run_query()` and `QueryResult`; the connection's default database is selected so queries may use unqualified table names; at most 10,000 rows are fetched (status bar says when the result was cut); query timeout 120 s; nothing is committed (statements that change data are rolled back on InnoDB tables).
+- New modules: `g7t/db/standard_queries.py` (load/create the query file; invalid or duplicate entries are skipped with a warning, an unreadable file is renamed to `.corrupt-<timestamp>`), `g7t/widgets/tooltip.py` (hover tooltips), `g7t/widgets/result_table.py` (reusable, sortable result table: NULL shown as "NULL", binary as hex, date-times with milliseconds, line breaks shown as ⏎, long values shortened, column widths fitted to the content), `g7t/windows/standard_queries_window.py`.
+- `g7t/config/paths.py`: new `standard_queries_file()`.
+- `MainWindow`: shared `_open_single()` helper for single-instance windows.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added

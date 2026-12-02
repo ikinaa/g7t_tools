@@ -6,6 +6,7 @@ from tkinter import ttk
 from ..utils.window_helpers import center_on_screen
 from ..version import APP_NAME, __version__
 from .config_window import ConfigWindow
+from .standard_queries_window import StandardQueriesWindow
 
 # Small, tool-palette style window.
 DEFAULT_WIDTH = 150
@@ -23,6 +24,7 @@ class MainWindow(tk.Tk):
         self.minsize(MIN_WIDTH, MIN_HEIGHT)
         center_on_screen(self, DEFAULT_WIDTH, DEFAULT_HEIGHT)
         self.config_window = None
+        self.queries_window = None
         self._build_ui()
 
     def _build_ui(self):
@@ -46,12 +48,26 @@ class MainWindow(tk.Tk):
         )
         self.config_button.pack(side="top", fill="x")
 
+        self.queries_button = ttk.Button(
+            self.content, text="Standard Queries", command=self.open_standard_queries
+        )
+        self.queries_button.pack(side="top", fill="x", pady=(6, 0))
+
     def open_config(self):
         """Open the config window, or bring it to the front if already open."""
-        if self.config_window is not None and self.config_window.winfo_exists():
-            self.config_window.deiconify()
-            self.config_window.lift()
-            self.config_window.focus_set()
-            return
-        self.config_window = ConfigWindow(self)
-        self.config_window.focus_set()
+        self.config_window = self._open_single(self.config_window, ConfigWindow)
+
+    def open_standard_queries(self):
+        """Open the standard queries window, or bring it to the front."""
+        self.queries_window = self._open_single(self.queries_window, StandardQueriesWindow)
+
+    def _open_single(self, window, window_class):
+        """Show `window` if it is still open, otherwise create a new one."""
+        if window is not None and window.winfo_exists():
+            window.deiconify()
+            window.lift()
+            window.focus_set()
+            return window
+        window = window_class(self)
+        window.focus_set()
+        return window

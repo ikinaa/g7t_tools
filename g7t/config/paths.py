@@ -4,6 +4,7 @@ All configuration is stored with the application, in a `config` folder next
 to g7t_tools.py:
 
     <app folder>\\config\\db_connections\\<connection name>.json
+    <app folder>\\config\\standard_queries.json
 
 If the app is ever packaged as an executable (e.g. PyInstaller), the folder
 of the executable is used as the app folder.
@@ -19,6 +20,7 @@ from pathlib import Path
 HOME_ENV_VAR = "G7T_TOOLS_HOME"
 CONFIG_DIR_NAME = "config"
 DB_CONNECTIONS_DIR_NAME = "db_connections"
+STANDARD_QUERIES_FILE_NAME = "standard_queries.json"
 LEGACY_CONFIG_FILE_NAME = "config.json"  # single-file format used by v0.3.0
 
 
@@ -41,6 +43,11 @@ def config_dir():
 def db_connections_dir():
     """Folder holding one JSON file per database connection."""
     return config_dir() / DB_CONNECTIONS_DIR_NAME
+
+
+def standard_queries_file():
+    """JSON file with the predefined SQL queries."""
+    return config_dir() / STANDARD_QUERIES_FILE_NAME
 
 
 def legacy_config_file():

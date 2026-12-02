@@ -1,14 +1,14 @@
-"""Location of the configuration files.
+"""Locations of the configuration files.
 
-The configuration is stored with the application, in its root folder
-(the folder that contains g7t_tools.py):
+All configuration is stored with the application, in a `config` folder next
+to g7t_tools.py:
 
-    <app folder>\\config.json
+    <app folder>\\config\\db_connections\\<connection name>.json
 
 If the app is ever packaged as an executable (e.g. PyInstaller), the folder
-of the executable is used instead.
+of the executable is used as the app folder.
 
-Set the environment variable G7T_TOOLS_CONFIG_DIR to use another folder
+Set the environment variable G7T_TOOLS_HOME to use another app folder
 (useful for testing).
 """
 
@@ -16,12 +16,17 @@ import os
 import sys
 from pathlib import Path
 
-CONFIG_FILE_NAME = "config.json"
-CONFIG_DIR_ENV_VAR = "G7T_TOOLS_CONFIG_DIR"
+HOME_ENV_VAR = "G7T_TOOLS_HOME"
+CONFIG_DIR_NAME = "config"
+DB_CONNECTIONS_DIR_NAME = "db_connections"
+LEGACY_CONFIG_FILE_NAME = "config.json"  # single-file format used by v0.3.0
 
 
 def app_dir():
     """Return the application's root folder."""
+    override = os.environ.get(HOME_ENV_VAR)
+    if override:
+        return Path(override)
     if getattr(sys, "frozen", False):  # packaged executable
         return Path(sys.executable).resolve().parent
     # This file is <app folder>/g7t/config/paths.py
@@ -29,13 +34,15 @@ def app_dir():
 
 
 def config_dir():
-    """Return the configuration folder."""
-    override = os.environ.get(CONFIG_DIR_ENV_VAR)
-    if override:
-        return Path(override)
-    return app_dir()
+    """Folder holding all configuration files."""
+    return app_dir() / CONFIG_DIR_NAME
 
 
-def config_file():
-    """Return the full path of the main configuration file."""
-    return config_dir() / CONFIG_FILE_NAME
+def db_connections_dir():
+    """Folder holding one JSON file per database connection."""
+    return config_dir() / DB_CONNECTIONS_DIR_NAME
+
+
+def legacy_config_file():
+    """The v0.3.0 configuration file (migrated automatically if present)."""
+    return app_dir() / LEGACY_CONFIG_FILE_NAME

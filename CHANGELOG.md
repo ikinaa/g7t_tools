@@ -5,6 +5,27 @@ All notable changes to g7t Tools are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-02
+
+### Added
+- Clear handling of passwords that cannot be decrypted (saved by another Windows user or on another computer): when the config window opens, a dialog says "Invalid password for DB connection '…'" and asks to re-enter it; the connection is marked with ⚠ in the list and a red hint is shown under the password field. Test is blocked until a password is entered.
+- Automatic migration of the v0.3.0 `config.json`: its connections are moved to individual files and the old file is renamed to `config.json.migrated-<timestamp>`.
+
+### Changed
+- Configuration moved to a `config` folder next to the app; each DB connection is stored in its own JSON file in `config/db_connections/` (file named after the connection, e.g. `g7t.json`). A single connection can be shared by copying its file.
+- An undecryptable password is no longer lost: unless a new password is entered, the original encrypted value is written back unchanged. Saving one connection no longer rewrites the others.
+- Renaming a connection renames its file; deleting a connection deletes its file.
+- Config window height increased to 450 to fit the password hint.
+
+### Removed
+- Single-file `config.json` storage (replaced by the per-connection files above; existing files are migrated).
+
+### Technical
+- `g7t/config/paths.py`: new `config_dir()`, `db_connections_dir()`, `legacy_config_file()`; test override variable renamed to `G7T_TOOLS_HOME` (app folder).
+- `g7t/config/settings_store.py`: `SettingsStore` class replaced by JSON helper functions (`read_json`, `write_json_atomic`, `move_aside`, `delete_file`).
+- New `g7t/db/legacy_migration.py` (v0.3.0 → v0.4.0 migration) and `g7t/utils/filenames.py` (Windows-safe file names: invalid characters replaced by `_`, reserved names such as `CON` prefixed, name clashes get ` (2)`).
+- Unreadable or duplicate connection files are reported; unreadable ones are renamed to `<file>.corrupt-<timestamp>`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

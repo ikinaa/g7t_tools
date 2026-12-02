@@ -11,9 +11,9 @@ from ..version import APP_NAME
 from .config_tabs import DbConnectionsTab
 
 CONFIG_WIDTH = 620
-CONFIG_HEIGHT = 410
+CONFIG_HEIGHT = 450
 MIN_WIDTH = 540
-MIN_HEIGHT = 390
+MIN_HEIGHT = 430
 
 
 class ConfigWindow(tk.Toplevel):

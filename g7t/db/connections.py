@@ -1,9 +1,11 @@
 """Named MySQL / MariaDB connection definitions.
 
-Connections are stored in the `db_connections` section of the JSON
-configuration file. Each entry looks like:
+Each connection is stored in its own JSON file in config/db_connections/,
+named after the connection (e.g. "Production.json"), so a single connection
+can be handed to someone else by copying one file:
 
     {
+      "format_version": 1,
       "name": "Production",
       "host": "db.example.lan",
       "port": 3306,
@@ -12,15 +14,28 @@ configuration file. Each entry looks like:
       "database": "inventory"
     }
 
-Passwords are kept decrypted in memory only; they are encrypted when saved.
+Passwords are kept decrypted in memory only. If a stored password cannot be
+decrypted (it was saved by another Windows user or on another computer), the
+connection is still loaded, flagged with `password_unreadable`, and its
+original encrypted value is written back unchanged until a new password is
+entered.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
-from ..config.settings_store import SettingsStore
+from ..config import paths
+from ..config.settings_store import (
+    FORMAT_VERSION,
+    ConfigError,
+    delete_file,
+    move_aside,
+    read_json,
+    write_json_atomic,
+)
 from ..utils import secret
+from ..utils.filenames import safe_file_stem, unique_json_path
+from . import legacy_migration
 
-SECTION = "db_connections"
 DEFAULT_PORT = 3306
 
 
@@ -36,6 +51,10 @@ class DbConnection:
     user: str = ""
     password: str = ""  # plain text in memory
     database: str = ""
+    # Set when the stored password could not be decrypted on this account.
+    password_unreadable: bool = field(default=False, compare=False, repr=False)
+    # The stored (encrypted) password, kept so it is not lost when unreadable.
+    stored_password: str = field(default="", compare=False, repr=False)
 
     def validate(self):
         """Raise InvalidConnectionError if a field is missing or invalid."""
@@ -49,83 +68,114 @@ class DbConnection:
             raise InvalidConnectionError("User is required.")
 
     def to_dict(self):
+        if self.password_unreadable and not self.password:
+            stored = self.stored_password  # keep the value we could not decrypt
+        else:
+            stored = secret.protect(self.password)
         return {
+            "format_version": FORMAT_VERSION,
             "name": self.name,
             "host": self.host,
             "port": self.port,
             "user": self.user,
-            "password": secret.protect(self.password),
+            "password": stored,
             "database": self.database,
         }
 
     @classmethod
-    def from_dict(cls, data):
-        """Build a connection from stored data.
-
-        Returns (connection, warning). If the password cannot be decrypted the
-        connection is still returned, with an empty password and a warning.
-        """
-        warning = None
+    def from_dict(cls, data, fallback_name=""):
+        """Build a connection from stored data (never fails on the password)."""
+        stored = str(data.get("password", "") or "")
+        unreadable = False
         try:
-            password = secret.unprotect(data.get("password", ""))
-        except secret.SecretError as exc:
+            password = secret.unprotect(stored)
+        except secret.SecretError:
             password = ""
-            warning = f"Connection '{data.get('name', '?')}': {exc}"
+            unreadable = True
         try:
             port = int(data.get("port", DEFAULT_PORT))
         except (TypeError, ValueError):
             port = DEFAULT_PORT
-        conn = cls(
-            name=str(data.get("name", "")),
+        return cls(
+            name=str(data.get("name") or fallback_name).strip(),
             host=str(data.get("host", "")),
             port=port,
             user=str(data.get("user", "")),
             password=password,
             database=str(data.get("database", "")),
+            password_unreadable=unreadable,
+            stored_password=stored if unreadable else "",
         )
-        return conn, warning
 
 
 class ConnectionManager:
-    """Keeps the list of named connections and persists it via SettingsStore."""
+    """Keeps the named connections; each change is written to its own file."""
 
-    def __init__(self, store=None):
-        self.store = store or SettingsStore()
-        self._connections = []
-        self.warnings = []
+    def __init__(self, directory=None):
+        self.directory = directory or paths.db_connections_dir()
+        self._entries = {}       # casefolded name -> (DbConnection, Path)
+        self.warnings = []       # problems found while loading
+        self.notices = []        # informational messages (e.g. migration)
+        self.unreadable = []     # names whose password could not be decrypted
+
+    # --- loading -----------------------------------------------------------
 
     def load(self):
-        """Load connections from the configuration file."""
-        self.store.load()
-        self.warnings = [self.store.load_warning] if self.store.load_warning else []
-        self._connections = []
-        for item in self.store.get_section(SECTION, []) or []:
-            if not isinstance(item, dict):
+        """Load all connection files (migrating the v0.3.0 file first)."""
+        self._entries = {}
+        self.warnings, self.notices, self.unreadable = [], [], []
+
+        if self.directory == paths.db_connections_dir():
+            result = legacy_migration.migrate_if_needed(
+                paths.legacy_config_file(), self.directory
+            )
+            if result.notice:
+                self.notices.append(result.notice)
+            self.warnings.extend(result.warnings)
+
+        if not self.directory.exists():
+            return self
+
+        for path in sorted(self.directory.glob("*.json"), key=lambda p: p.name.casefold()):
+            try:
+                data = read_json(path)
+            except ConfigError as exc:
+                self._set_aside(path, exc)
                 continue
-            conn, warning = DbConnection.from_dict(item)
-            if warning:
-                self.warnings.append(warning)
-            if conn.name:
-                self._connections.append(conn)
-        self._sort()
+            conn = DbConnection.from_dict(data, fallback_name=path.stem)
+            key = conn.name.casefold()
+            if key in self._entries:
+                self.warnings.append(
+                    f"{path.name}: ignored, a connection named '{conn.name}' "
+                    f"is already defined in {self._entries[key][1].name}."
+                )
+                continue
+            self._entries[key] = (conn, path)
+        self._update_unreadable()
         return self
 
-    def save(self):
-        """Write all connections to the configuration file."""
-        self.store.set_section(SECTION, [c.to_dict() for c in self._connections])
-        self.store.save()
+    def _set_aside(self, path, exc):
+        try:
+            backup = move_aside(path, "corrupt")
+            self.warnings.append(f"{exc}\nThe file was renamed to {backup.name}.")
+        except ConfigError as move_exc:
+            self.warnings.append(f"{exc}\n{move_exc}")
 
     # --- queries -----------------------------------------------------------
 
     def names(self):
-        return [c.name for c in self._connections]
+        return sorted((c.name for c, _ in self._entries.values()), key=str.casefold)
 
     def get(self, name):
         """Return a copy of the named connection, or None."""
-        index = self._index_of(name)
-        return replace(self._connections[index]) if index is not None else None
+        entry = self._entries.get((name or "").strip().casefold())
+        return replace(entry[0]) if entry else None
 
-    # --- changes (each one saved immediately) ------------------------------
+    def file_path(self, name):
+        entry = self._entries.get((name or "").strip().casefold())
+        return entry[1] if entry else None
+
+    # --- changes (each one written immediately) ----------------------------
 
     def upsert(self, conn, original_name=None):
         """Add a new connection, or update/rename an existing one.
@@ -134,49 +184,51 @@ class ConnectionManager:
         (None for a new connection). Names are unique, case-insensitive.
         """
         conn = replace(conn, name=conn.name.strip(), host=conn.host.strip(),
-                       user=conn.user.strip(), database=conn.database.strip())
+                       user=conn.user.strip(), database=conn.database.strip(),
+                       password_unreadable=False, stored_password="")
         conn.validate()
 
-        existing = self._index_of(conn.name)
-        original = self._index_of(original_name) if original_name else None
-        if existing is not None and existing != original:
+        key = conn.name.casefold()
+        original_key = original_name.strip().casefold() if original_name else None
+        original = self._entries.get(original_key) if original_key else None
+        if key in self._entries and key != original_key:
             raise InvalidConnectionError(f"A connection named '{conn.name}' already exists.")
 
-        backup = list(self._connections)
-        if original is not None:
-            self._connections[original] = conn
+        old_path = None
+        if original:
+            old_conn, old_path = original
+            if old_conn.password_unreadable and not conn.password:
+                # No new password entered: keep the encrypted value as it was.
+                conn.password_unreadable = True
+                conn.stored_password = old_conn.stored_password
+
+        stem = safe_file_stem(conn.name)
+        if old_path is not None and old_path.stem.casefold() == stem.casefold():
+            path = old_path
         else:
-            self._connections.append(conn)
-        self._sort()
-        try:
-            self.save()
-        except Exception:
-            self._connections = backup
-            raise
-        return conn
+            path = unique_json_path(self.directory, stem, exclude=old_path)
+
+        write_json_atomic(path, conn.to_dict())
+        if original:
+            del self._entries[original_key]
+        self._entries[key] = (conn, path)
+        self._update_unreadable()
+
+        if old_path is not None and old_path != path:
+            delete_file(old_path)  # renamed: remove the old file
+        return replace(conn)
 
     def delete(self, name):
-        index = self._index_of(name)
-        if index is None:
+        key = (name or "").strip().casefold()
+        entry = self._entries.get(key)
+        if not entry:
             return
-        backup = list(self._connections)
-        del self._connections[index]
-        try:
-            self.save()
-        except Exception:
-            self._connections = backup
-            raise
+        delete_file(entry[1])
+        del self._entries[key]
+        self._update_unreadable()
 
-    # --- helpers -----------------------------------------------------------
-
-    def _index_of(self, name):
-        if name is None:
-            return None
-        key = name.strip().casefold()
-        for i, c in enumerate(self._connections):
-            if c.name.casefold() == key:
-                return i
-        return None
-
-    def _sort(self):
-        self._connections.sort(key=lambda c: c.name.casefold())
+    def _update_unreadable(self):
+        self.unreadable = sorted(
+            (c.name for c, _ in self._entries.values() if c.password_unreadable),
+            key=str.casefold,
+        )

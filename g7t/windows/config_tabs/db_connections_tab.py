@@ -2,6 +2,7 @@
 
 import threading
 import tkinter as tk
+from dataclasses import replace
 from tkinter import messagebox, ttk
 
 from ...config.settings_store import ConfigError
@@ -39,6 +40,7 @@ class DbConnectionsTab(ttk.Frame):
         self._ignore_select = False
         self._test_thread = None
         self._test_outcome = None
+        self._list_names = []      # connection name for each listbox row
 
         self._build_ui()
         self._load_connections()
@@ -90,8 +92,14 @@ class DbConnectionsTab(ttk.Frame):
             command=self._toggle_password,
         ).grid(row=len(FIELDS), column=1, sticky="w")
 
+        # Shown when the stored password could not be decrypted.
+        self.password_hint = ttk.Label(
+            form, foreground="#c00000", wraplength=300, justify="left"
+        )
+        self.password_hint.grid(row=len(FIELDS) + 1, column=0, columnspan=2, sticky="w")
+
         actions = ttk.Frame(form)
-        actions.grid(row=len(FIELDS) + 1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        actions.grid(row=len(FIELDS) + 2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.test_status = ttk.Label(actions, foreground="gray")
         self.test_status.pack(side="left")
         self.save_button = ttk.Button(actions, text="Save", command=self.save_connection)
@@ -106,7 +114,7 @@ class DbConnectionsTab(ttk.Frame):
             protection = "Passwords are stored as plain text on this platform."
         ttk.Label(
             self,
-            text=f"Stored in: {self.manager.store.path}\n{protection}",
+            text=f"Stored in: {self.manager.directory} (one file per connection)\n{protection}",
             foreground="gray",
             wraplength=520,
             justify="left",
@@ -127,22 +135,41 @@ class DbConnectionsTab(ttk.Frame):
             self._error(str(exc))
             return
         self._refresh_list()
+        # Show messages after the window is visible so dialogs have a parent on screen.
+        self.after_idle(self._show_load_messages)
+
+    def _show_load_messages(self):
+        parent = self.winfo_toplevel()
+        if self.manager.notices:
+            messagebox.showinfo("DB connections", "\n\n".join(self.manager.notices), parent=parent)
         if self.manager.warnings:
-            # Show after the window is visible so the dialog has a parent on screen.
-            self.after_idle(lambda: messagebox.showwarning(
-                "Configuration", "\n\n".join(self.manager.warnings),
-                parent=self.winfo_toplevel(),
-            ))
+            messagebox.showwarning("DB connections", "\n\n".join(self.manager.warnings), parent=parent)
+        if self.manager.unreadable:
+            names = self.manager.unreadable
+            if len(names) == 1:
+                title = f"Invalid password for DB connection '{names[0]}'."
+            else:
+                title = "Invalid password for these DB connections:\n  " + "\n  ".join(names)
+            messagebox.showwarning(
+                "Invalid password",
+                f"{title}\n\nThe stored password could not be decrypted (it was saved "
+                "by another Windows user or on another computer).\n\n"
+                "Please re-enter the password and click Save.",
+                parent=parent,
+            )
 
     def _refresh_list(self, select_name=None):
         self._ignore_select = True
         self.listbox.delete(0, "end")
-        for name in self.manager.names():
-            self.listbox.insert("end", name)
+        self._list_names = self.manager.names()
+        unreadable = {n.casefold() for n in self.manager.unreadable}
+        for name in self._list_names:
+            label = f"⚠ {name}" if name.casefold() in unreadable else name
+            self.listbox.insert("end", label)
         if select_name is not None:
-            names = self.manager.names()
-            if select_name in names:
-                index = names.index(select_name)
+            keys = [n.casefold() for n in self._list_names]
+            if select_name.casefold() in keys:
+                index = keys.index(select_name.casefold())
                 self.listbox.selection_set(index)
                 self.listbox.see(index)
         self._ignore_select = False
@@ -160,6 +187,13 @@ class DbConnectionsTab(ttk.Frame):
         self.vars["database"].set(conn.database if conn else "")
         self._editing_name = conn.name if conn else None
         self._snapshot = self._form_values()
+        if conn and conn.password_unreadable:
+            self.password_hint.configure(
+                text="Invalid password for this DB connection (it could not be "
+                     "decrypted). Please re-enter it and click Save."
+            )
+        else:
+            self.password_hint.configure(text="")
         self._update_buttons()
 
     def _connection_from_form(self):
@@ -200,7 +234,7 @@ class DbConnectionsTab(ttk.Frame):
         selection = self.listbox.curselection()
         if not selection:
             return
-        name = self.listbox.get(selection[0])
+        name = self._list_names[selection[0]]
         if name == self._editing_name:
             return
         if not self.confirm_discard():
@@ -255,9 +289,17 @@ class DbConnectionsTab(ttk.Frame):
         try:
             conn = self._connection_from_form()
             # The name is not needed to test; validate everything else.
-            DbConnection(**{**conn.__dict__, "name": conn.name or "-"}).validate()
+            replace(conn, name=conn.name or "-").validate()
         except InvalidConnectionError as exc:
             self._error(str(exc))
+            return
+        editing = self.manager.get(self._editing_name) if self._editing_name else None
+        if editing and editing.password_unreadable and not conn.password:
+            self._error(
+                f"Invalid password for DB connection '{editing.name}'.\n"
+                "Please re-enter the password before testing."
+            )
+            self.entries["password"].focus_set()
             return
 
         self.test_button.configure(state="disabled")

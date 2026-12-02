@@ -97,4 +97,11 @@ After completing work:
 - Explain important technical decisions.
 - Ask before making substantial architectural changes.
 
+## 7. Code organisation
+
+- Do not keep the whole application in a single Python file; use a logical file structure.
+- Each window has its own Python file.
+- Group related functionality into separate files (and folders/packages where appropriate) by purpose.
+- Keep the entry-point script minimal; it should only start the application.
+
 **These rules apply throughout the project unless I explicitly instruct otherwise.**

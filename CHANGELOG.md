@@ -5,6 +5,11 @@ All notable changes to g7t Tools are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-02
+
+### Added
+- New standard query "Products" – `SELECT Product_Code, Product_Code_Minera, Product, Granularity, Value, Sieving_Aid, Sample_Range FROM product;` (the table name is not prefixed with a schema, so it uses the database set in the selected DB connection). Added automatically at the end of an existing `config/standard_queries.json`.
+
 ## [0.6.0] - 2026-12-02
 
 ### Added

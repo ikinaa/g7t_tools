@@ -50,6 +50,11 @@ DEFAULT_QUERIES = (
     ),
     StandardQuery("Sieves", "SELECT * FROM g7tdb.sieve;"),
     StandardQuery("Users", "SELECT * FROM g7tdb.users;"),
+    StandardQuery(
+        "Products",
+        "SELECT Product_Code, Product_Code_Minera, Product, Granularity, Value, "
+        "Sieving_Aid, Sample_Range FROM product;",
+    ),
 )
 
 

@@ -5,4 +5,4 @@ This is the single authoritative project version
 """
 
 APP_NAME = "g7t Tools"
-__version__ = "0.6.0"
+__version__ = "0.6.1"
